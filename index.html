@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光影日晷 Sundial Clock</title>
+<style>
+:root{--bg:#fdf6e9;--card:#fffdf6;--ink:#3a2c18;--mut:#8a7554;--acc:#c47b12;--acc2:#2e6f8e;--line:#e6d5b8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:22px 16px 4px;text-align:center}h1{margin:0;font-size:1.7rem}.sub{color:var(--mut);margin:6px 0 0}
+main{max-width:880px;margin:0 auto;padding:14px 14px 30px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+h2{font-size:1.05rem;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{background:#f7ead2;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:.95rem;cursor:pointer}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--acc)}
+input[type=date],input[type=number]{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+#dialWrap{text-align:center}svg{max-width:100%;height:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff}
+.stat .k{color:var(--mut);font-size:.8rem}.stat .v{font-size:1.15rem;font-weight:700}
+.note{color:var(--mut);font-size:.88rem}.big{font-weight:700;font-size:1.05rem}
+footer{max-width:880px;margin:0 auto;padding:0 16px 34px;color:var(--mut);font-size:.82rem}
+</style>
+</head>
+<body>
+<header>
+<h1>☀️ 光影日晷</h1>
+<p class="sub">Sundial Clock — 依日期、時間與緯度計算太陽位置與晷針影子（近似計算）</p>
+</header>
+<main>
+<section class="card">
+<h2>📍 地點與日期</h2>
+<div class="row" id="presetRow"></div>
+<div class="row" style="margin-top:10px">
+<label>緯度 <input type="number" id="latIn" min="-66.5" max="66.5" step="0.1" value="25.0" style="width:6.5em">°</label>
+<label>經度 <input type="number" id="lonIn" min="-180" max="180" step="0.1" value="121.6" style="width:7em">°</label>
+<label>時區 UTC+ <input type="number" id="tzIn" min="-12" max="14" step="0.5" value="8" style="width:5em"></label>
+<label>日期 <input type="date" id="dateIn"></label>
+</div>
+<p class="note">緯度範圍限制在南北緯 66.5° 內以便繪製水平日晷；北極圈預設取 66.5°N。所有結果為天文近似值。</p>
+</section>
+
+<section class="card">
+<h2>🕰️ 時間</h2>
+<div class="row">
+<button id="playBtn">▶ 播放一天</button>
+<input type="range" id="timeSlider" min="0" max="1439" value="600" aria-label="時間（分鐘）">
+<span class="big" id="timeLabel">10:00</span>
+<button id="nowBtn">現在</button>
+</div>
+<p class="note">滑桿為當地標準時間（鐘錶時間）；日晷顯示的是「真太陽時」，兩者差異來自經度修正與均時差（equation of time）。</p>
+</section>
+
+<section class="card" id="dialWrap">
+<h2 style="text-align:left">🧭 水平日晷（晷面俯視，北在上方）</h2>
+<div id="dialSvg"></div>
+<p class="note" id="dialNote"></p>
+</section>
+
+<section class="card">
+<h2>📐 太陽與影子讀數（近似）</h2>
+<div class="stats" id="stats"></div>
+</section>
+
+<section class="card">
+<h2>📖 日晷原理</h2>
+<p>日晷利用太陽在天空中移動時，晷針（gnomon）在晷面上投下的影子方向來判讀時間。地球自轉使太陽的<strong>時角</strong>每小時改變 15°；晷針的斜邊須與地球自轉軸平行，也就是指向天球北極、與水平面夾角等於當地緯度，如此影子方向才會均勻地隨時角旋轉。</p>
+<p>水平日晷的時線角度 θ 與時角 H、緯度 φ 的關係為 <strong>tan θ = sin φ · tan H</strong>。緯度越高，時線越接近均勻分布；接近赤道時 sin φ 趨近 0，水平日晷幾乎無法使用（影子方向變化極小），這也是赤道附近改用垂直或赤道式日晷的原因。</p>
+<p>此外，太陽的<strong>赤緯</strong>隨季節在 ±23.44° 間變化，影響日出日落時刻與正午太陽高度；地球軌道橢圓與地軸傾斜造成<strong>均時差</strong>，使真太陽時與鐘錶時間最多相差約 ±16 分鐘。本頁以簡化公式近似上述效應，精度約在數分鐘至十餘分鐘等級，僅供教育示範。</p>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本網站為非營利教育用途。太陽位置、日出日落、均時差與影子角度均為簡化公式的近似計算，未考慮大氣折射、海拔、地形遮蔽與曆法閏秒等效應，不可作為航海、測量、宗教儀式或任何需要精確時刻的依據。請勿直視太陽。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- 太陽位置近似計算（純邏輯） ---------- */
+const DEG=Math.PI/180;
+const PLACES=[
+ {id:"taipei",name:"台北",lat:25.03,lon:121.56,tz:8},
+ {id:"taichung",name:"台中",lat:24.14,lon:120.68,tz:8},
+ {id:"kaohsiung",name:"高雄",lat:22.62,lon:120.31,tz:8},
+ {id:"equator",name:"赤道（新加坡）",lat:1.35,lon:103.82,tz:8},
+ {id:"arctic",name:"北極圈",lat:66.5,lon:25.0,tz:2}
+];
+function dayOfYear(y,m,d){
+  const start=Date.UTC(y,0,0),cur=Date.UTC(y,m-1,d);
+  return Math.round((cur-start)/86400000);
+}
+/* 赤緯近似（Cooper 公式） */
+function declination(n){return 23.45*Math.sin(DEG*360*(284+n)/365);}
+/* 均時差近似（分鐘） */
+function equationOfTime(n){
+  const B=DEG*360/365*(n-81);
+  return 9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
+}
+function fmtTime(hours){
+  if(hours==null||!isFinite(hours))return "—";
+  let h=((hours%24)+24)%24;
+  const hh=Math.floor(h),mm=Math.floor((h-hh)*60);
+  return String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0");
+}
+/*
+ solarPosition({year,month,day,minutes,lat,lon,tz})
+ minutes = 當地標準時間（自午夜起分鐘）
+ 回傳赤緯、均時差、真太陽時、時角、高度角、方位角（自北順時針）、
+ 日出/日落/太陽正午（鐘錶時間，小時）、晝長、極晝/極夜旗標
+*/
+function solarPosition(o){
+  const n=dayOfYear(o.year,o.month,o.day);
+  const dec=declination(n),eot=equationOfTime(n);
+  const lstm=15*o.tz;
+  const tc=4*(o.lon-lstm)+eot;              /* 時間修正（分鐘） */
+  const solarMinutes=o.minutes+tc;          /* 真太陽時 */
+  const hourAngle=15*(solarMinutes/60-12);  /* 時角（度），正午為 0 */
+  const phi=o.lat*DEG,delta=dec*DEG,H=hourAngle*DEG;
+  const sinAlt=Math.sin(phi)*Math.sin(delta)+Math.cos(phi)*Math.cos(delta)*Math.cos(H);
+  const altitude=Math.asin(Math.max(-1,Math.min(1,sinAlt)))/DEG;
+  let azimuth=(Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(delta)*Math.cos(phi))/DEG+180)%360;
+  if(azimuth<0)azimuth+=360;
+  /* 日出日落：cos H0 = -tanφ tanδ */
+  const cosH0=-Math.tan(phi)*Math.tan(delta);
+  let sunrise=null,sunset=null,dayLength=null,polar=null;
+  const solarNoon=12-tc/60;
+  if(cosH0<-1){polar="day";dayLength=24;}
+  else if(cosH0>1){polar="night";dayLength=0;}
+  else{
+    const H0=Math.acos(cosH0)/DEG;
+    dayLength=2*H0/15;
+    sunrise=solarNoon-H0/15;sunset=solarNoon+H0/15;
+  }
+  return{dayOfYear:n,declination:dec,equationOfTime:eot,timeCorrection:tc,
+    solarMinutes:solarMinutes,hourAngle:hourAngle,altitude:altitude,azimuth:azimuth,
+    sunrise:sunrise,sunset:sunset,solarNoon:solarNoon,dayLength:dayLength,polar:polar,
+    isDay:altitude>0};
+}
+/* 水平日晷時線角：tanθ = sinφ·tanH，回傳自北（正午線）起算角度，午後為正（向東） */
+function hourLineAngle(hourAngleDeg,lat){
+  const s=Math.sin(lat*DEG);
+  let a=Math.atan2(s*Math.sin(hourAngleDeg*DEG),Math.cos(hourAngleDeg*DEG))/DEG;
+  return a;
+}
+/* 晷針影子：gnomon 高 h（任意單位），影長 = h/tan(alt)，影子方位 = 太陽方位+180 */
+function shadow(altitude,azimuth,h){
+  h=h==null?1:h;
+  if(altitude<=0)return{length:null,azimuth:null,visible:false};
+  return{length:h/Math.tan(altitude*DEG),azimuth:(azimuth+180)%360,visible:true};
+}
+function compass(az){
+  if(az==null)return "—";
+  const dirs=["北","東北","東","東南","南","西南","西","西北"];
+  return dirs[Math.round(((az%360)+360)%360/45)%8];
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const state={lat:25.03,lon:121.56,tz:8,place:"taipei",minutes:600,playing:false};
+let playTimer=null;
+function currentDateParts(){
+  const v=$("dateIn").value;
+  if(v){const p=v.split("-").map(Number);return{year:p[0],month:p[1],day:p[2]};}
+  const d=new Date();return{year:d.getFullYear(),month:d.getMonth()+1,day:d.getDate()};
+}
+function compute(){
+  const dp=currentDateParts();
+  return solarPosition({year:dp.year,month:dp.month,day:dp.day,minutes:state.minutes,lat:state.lat,lon:state.lon,tz:state.tz});
+}
+function renderDial(pos){
+  const cx=200,cy=200,R=170;
+  let s='<svg viewBox="0 0 400 400" width="400" role="img" aria-label="日晷圖">';
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="#fff8e8" stroke="#c47b12" stroke-width="3"/>';
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(R-26)+'" fill="none" stroke="#e6d5b8"/>';
+  /* 時線：真太陽時 4..20 時 */
+  for(let hr=4;hr<=20;hr++){
+    const H=15*(hr-12),ang=hourLineAngle(H,state.lat)*DEG;
+    /* 北半球：上午影子在西（左），時線角自北向東為正；南半球 sinφ 為負自動鏡射 */
+    const x2=cx+Math.sin(ang)*(R-8),y2=cy-Math.cos(ang)*(R-8);
+    const lx=cx+Math.sin(ang)*(R-38),ly=cy-Math.cos(ang)*(R-38);
+    const major=hr%3===0;
+    s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+(major?"#8a7554":"#d9c49a")+'" stroke-width="'+(major?2:1)+'"/>';
+    s+='<text x="'+lx.toFixed(1)+'" y="'+(ly+5).toFixed(1)+'" text-anchor="middle" font-size="15" fill="#3a2c18" font-weight="'+(major?"700":"400")+'">'+hr+'</text>';
+  }
+  /* 方位標示 */
+  s+='<text x="'+cx+'" y="22" text-anchor="middle" font-size="16" font-weight="700" fill="#c47b12">北 N</text>';
+  s+='<text x="'+cx+'" y="392" text-anchor="middle" font-size="14" fill="#8a7554">南 S</text>';
+  s+='<text x="382" y="'+(cy+5)+'" text-anchor="middle" font-size="14" fill="#8a7554">東</text>';
+  s+='<text x="18" y="'+(cy+5)+'" text-anchor="middle" font-size="14" fill="#8a7554">西</text>';
+  /* 影子 */
+  const sh=shadow(pos.altitude,pos.azimuth,1);
+  if(sh.visible){
+    const ang=hourLineAngle(pos.hourAngle,state.lat)*DEG;
+    const len=Math.min(R-14,34+sh.length*46);
+    const x2=cx+Math.sin(ang)*len,y2=cy-Math.cos(ang)*len;
+    s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="#2e6f8e" stroke-width="7" stroke-linecap="round" opacity="0.75"/>';
+    s+='<circle cx="'+x2.toFixed(1)+'" cy="'+y2.toFixed(1)+'" r="6" fill="#2e6f8e"/>';
+  }
+  /* 晷針（中心三角示意，斜邊指向北、傾角=緯度） */
+  const gh=46,gw=gh/Math.max(0.25,Math.tan(Math.abs(state.lat)*DEG||0.25));
+  const dir=state.lat>=0?-1:1;
+  s+='<polygon points="'+cx+','+cy+' '+(cx+10)+','+cy+' '+cx+','+(cy+dir*Math.min(70,gw))+'" fill="#c47b12" opacity="0.9"/>';
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="5" fill="#3a2c18"/>';
+  if(!pos.isDay){
+    s+='<rect x="0" y="0" width="400" height="400" fill="#16233a" opacity="0.45"/>';
+    s+='<text x="'+cx+'" y="'+(cy-8)+'" text-anchor="middle" font-size="22" fill="#fff">🌙 夜晚</text>';
+    s+='<text x="'+cx+'" y="'+(cy+20)+'" text-anchor="middle" font-size="14" fill="#dfe9f5">太陽在地平線下，日晷無影</text>';
+  }
+  s+="</svg>";
+  $("dialSvg").innerHTML=s;
+  $("dialNote").textContent=Math.abs(state.lat)<5
+    ?"⚠️ 緯度接近赤道：sin φ ≈ 0，水平日晷時線幾乎重疊、難以判讀（這正是赤道地區不用水平日晷的原因）。"
+    :"藍色粗線為晷針影子（長度經縮放示意）；數字為真太陽時。晷針傾角 = 緯度 "+state.lat.toFixed(1)+"°。";
+}
+function stat(k,v){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+"</div></div>";}
+function render(){
+  const pos=compute(),sh=shadow(pos.altitude,pos.azimuth,1);
+  $("timeLabel").textContent=fmtTime(state.minutes/60);
+  $("timeSlider").value=state.minutes;
+  renderDial(pos);
+  const dl=pos.polar==="day"?"24 小時（永晝）":pos.polar==="night"?"0 小時（永夜）":
+    Math.floor(pos.dayLength)+" 小時 "+Math.round((pos.dayLength%1)*60)+" 分";
+  $("stats").innerHTML=
+    stat("太陽高度角（近似）",pos.altitude.toFixed(1)+"°")+
+    stat("太陽方位角",pos.azimuth.toFixed(1)+"°（"+compass(pos.azimuth)+"）")+
+    stat("真太陽時",fmtTime(pos.solarMinutes/60))+
+    stat("時角",pos.hourAngle.toFixed(1)+"°")+
+    stat("太陽赤緯",pos.declination.toFixed(2)+"°")+
+    stat("均時差（近似）",(pos.equationOfTime>=0?"+":"")+pos.equationOfTime.toFixed(1)+" 分")+
+    stat("日出（近似）",pos.sunrise==null?(pos.polar==="day"?"永晝":"永夜"):fmtTime(pos.sunrise))+
+    stat("太陽正午（近似）",fmtTime(pos.solarNoon))+
+    stat("日落（近似）",pos.sunset==null?(pos.polar==="day"?"永晝":"永夜"):fmtTime(pos.sunset))+
+    stat("晝長（近似）",dl)+
+    stat("影子長度（晷針高=1）",sh.visible?sh.length.toFixed(2):"無影（夜晚）")+
+    stat("影子方位",sh.visible?sh.azimuth.toFixed(1)+"°（"+compass(sh.azimuth)+"）":"—")+
+    stat("時線角（自北）",hourLineAngle(pos.hourAngle,state.lat).toFixed(1)+"°");
+  document.querySelectorAll("[data-place]").forEach(b=>b.classList.toggle("on",b.getAttribute("data-place")===state.place));
+  return pos;
+}
+function setPlace(id){
+  const p=PLACES.find(x=>x.id===id);if(!p)throw new Error("unknown place "+id);
+  state.place=id;state.lat=p.lat;state.lon=p.lon;state.tz=p.tz;
+  $("latIn").value=p.lat;$("lonIn").value=p.lon;$("tzIn").value=p.tz;
+  return render();
+}
+function setMinutes(m){state.minutes=((Math.round(m)%1440)+1440)%1440;return render();}
+function buildUI(){
+  const row=$("presetRow");
+  PLACES.forEach(p=>{
+    const b=document.createElement("button");b.textContent=p.name+"（"+p.lat+"°）";
+    b.setAttribute("data-place",p.id);
+    b.addEventListener("click",()=>setPlace(p.id));
+    row.appendChild(b);
+  });
+  const today=new Date();
+  $("dateIn").value=today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
+  $("latIn").value=state.lat;$("lonIn").value=state.lon;$("tzIn").value=state.tz;
+  const onGeo=()=>{
+    state.lat=Math.max(-66.5,Math.min(66.5,Number($("latIn").value)||0));
+    state.lon=Math.max(-180,Math.min(180,Number($("lonIn").value)||0));
+    state.tz=Math.max(-12,Math.min(14,Number($("tzIn").value)||0));
+    state.place=null;render();
+  };
+  ["latIn","lonIn","tzIn"].forEach(id=>$(id).addEventListener("input",onGeo));
+  $("dateIn").addEventListener("change",render);
+  $("timeSlider").addEventListener("input",e=>setMinutes(Number(e.target.value)));
+  $("nowBtn").addEventListener("click",()=>{
+    const d=new Date();
+    $("dateIn").value=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    setMinutes(d.getHours()*60+d.getMinutes());
+  });
+  $("playBtn").addEventListener("click",()=>{
+    state.playing=!state.playing;
+    $("playBtn").textContent=state.playing?"⏸ 暫停":"▶ 播放一天";
+    $("playBtn").classList.toggle("on",state.playing);
+    if(state.playing){playTimer=setInterval(()=>setMinutes(state.minutes+4),60);}
+    else if(playTimer){clearInterval(playTimer);playTimer=null;}
+  });
+  render();
+}
+buildUI();
+window.__app={PLACES,state,dayOfYear,declination,equationOfTime,fmtTime,solarPosition,
+  hourLineAngle,shadow,compass,setPlace,setMinutes,render,compute};
+</script>
+</body>
+</html>
